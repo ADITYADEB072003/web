@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WebOS</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ── Desktop ── -->
+<div id="desktop">
+  <div id="wallpaper"></div>
+
+  <div id="icons-area">
+    <div class="desktop-icon" ondblclick="openApp('notepad')"    onclick="selectIcon(this)"><div class="icon-img">📝</div><span>Notepad</span></div>
+    <div class="desktop-icon" ondblclick="openApp('files')"      onclick="selectIcon(this)"><div class="icon-img">📁</div><span>Files</span></div>
+    <div class="desktop-icon" ondblclick="openApp('terminal')"   onclick="selectIcon(this)"><div class="icon-img">⌨️</div><span>Terminal</span></div>
+    <div class="desktop-icon" ondblclick="openApp('calculator')" onclick="selectIcon(this)"><div class="icon-img">🔢</div><span>Calculator</span></div>
+    <div class="desktop-icon" ondblclick="openApp('clock')"      onclick="selectIcon(this)"><div class="icon-img">🕐</div><span>Clock</span></div>
+  </div>
+
+  <!-- Notepad Window -->
+  <div id="win-notepad" class="window hidden" style="width:520px;height:400px;top:60px;left:120px">
+    <div class="titlebar" id="tb-notepad">
+      <div class="tb-controls">
+        <button class="tb-btn close" onclick="closeApp('notepad')"></button>
+        <button class="tb-btn min"   onclick="minimizeApp('notepad')"></button>
+        <button class="tb-btn max"   onclick="maximizeApp('notepad')"></button>
+      </div>
+      <span class="titlebar-title" id="notepad-title">Notepad — untitled</span>
+      <div style="width:52px"></div>
+    </div>
+    <div id="notepad-content" class="win-content">
+      <div class="notepad-toolbar">
+        <button class="nt-btn" onclick="notepadAction('new')">New</button>
+        <button class="nt-btn" onclick="notepadAction('save')">Save</button>
+        <div class="nt-sep"></div>
+        <button class="nt-btn" onclick="notepadAction('copy')">Copy All</button>
+        <button class="nt-btn" onclick="notepadAction('upper')">UPPER</button>
+        <button class="nt-btn" onclick="notepadAction('lower')">lower</button>
+        <div class="nt-sep"></div>
+        <button class="nt-btn" onclick="notepadAction('wc')">Word Count</button>
+        <div class="nt-sep"></div>
+        <select id="notepad-font" onchange="updateNotepadFont()" class="nt-select">
+          <option value="monospace">Mono</option>
+          <option value="sans-serif">Sans</option>
+          <option value="serif">Serif</option>
+        </select>
+      </div>
+      <textarea id="notepad-textarea" placeholder="Start typing..."></textarea>
+      <div class="notepad-status">
+        <span id="nt-wc">0 words · 0 chars</span>
+        <span id="nt-file" style="color:var(--text3)">untitled</span>
+        <span id="nt-cursor">Ln 1, Col 1</span>
+      </div>
+    </div>
+    <div class="resize-handle" id="rh-notepad"></div>
+  </div>
+
+  <!-- File Manager Window -->
+  <div id="win-files" class="window hidden" style="width:620px;height:420px;top:80px;left:160px">
+    <div class="titlebar" id="tb-files">
+      <div class="tb-controls">
+        <button class="tb-btn close" onclick="closeApp('files')"></button>
+        <button class="tb-btn min"   onclick="minimizeApp('files')"></button>
+        <button class="tb-btn max"   onclick="maximizeApp('files')"></button>
+      </div>
+      <span class="titlebar-title" id="files-title">Files — ~/Desktop</span>
+      <div style="width:52px"></div>
+    </div>
+    <div class="win-content" style="flex-direction:column">
+      <div class="fm-toolbar">
+        <button class="nt-btn" id="fm-back-btn" onclick="fmBack()">←</button>
+        <button class="nt-btn" id="fm-fwd-btn"  onclick="fmForward()">→</button>
+        <button class="nt-btn" onclick="fmUp()">↑</button>
+        <div class="fm-path" id="fm-path" onclick="fmPathClick()" title="Click to type path">~/Desktop</div>
+        <input id="fm-path-input" class="fm-path-input" style="display:none" onkeydown="fmPathEnter(event)" onblur="fmPathBlur()">
+        <button class="nt-btn" onclick="fmNewFolder()" title="New folder">📁+</button>
+        <button class="nt-btn" onclick="fmNewFile()"   title="New file">📄+</button>
+        <button class="nt-btn" id="fm-view-btn" onclick="fmToggleView()" title="Toggle view">⊞</button>
+        <input id="fm-search" class="fm-search" placeholder="Search..." oninput="fmSearch(this.value)">
+      </div>
+      <div style="display:flex;flex:1;overflow:hidden">
+        <div class="fm-sidebar" id="fm-sidebar">
+          <div class="fm-sidebar-section">Favourites</div>
+          <div class="fm-sidebar-item active" onclick="fmNav('/home/user/Desktop')">🖥️ Desktop</div>
+          <div class="fm-sidebar-item" onclick="fmNav('/home/user/Documents')">📄 Documents</div>
+          <div class="fm-sidebar-item" onclick="fmNav('/home/user/Downloads')">⬇️ Downloads</div>
+          <div class="fm-sidebar-item" onclick="fmNav('/home/user/Pictures')">🖼️ Pictures</div>
+          <div class="fm-sidebar-item" onclick="fmNav('/home/user/Music')">🎵 Music</div>
+          <div class="fm-sidebar-section" style="margin-top:8px">System</div>
+          <div class="fm-sidebar-item" onclick="fmNav('/')">💽 Root</div>
+          <div class="fm-sidebar-item" onclick="fmNav('/home/user')">🏠 Home</div>
+          <div class="fm-sidebar-item" onclick="fmNav('/tmp')">🗑️ Temp</div>
+          <div class="fm-sidebar-item" onclick="fmNav('/etc')">⚙️ etc</div>
+        </div>
+        <div style="flex:1;display:flex;flex-direction:column;overflow:hidden">
+          <div class="fm-main" id="fm-main"></div>
+          <div class="fm-statusbar" id="fm-statusbar">0 items</div>
+        </div>
+      </div>
+    </div>
+    <div class="resize-handle" id="rh-files"></div>
+    <!-- Context menu for FM -->
+    <div class="fm-ctx" id="fm-ctx" style="display:none">
+      <div class="ctx-item" onclick="fmCtxAction('open')">📂 Open</div>
+      <div class="ctx-item" onclick="fmCtxAction('edit')">✏️ Edit in Notepad</div>
+      <div class="ctx-sep"></div>
+      <div class="ctx-item" onclick="fmCtxAction('rename')">✏️ Rename</div>
+      <div class="ctx-item" onclick="fmCtxAction('copy')">📋 Copy</div>
+      <div class="ctx-item" onclick="fmCtxAction('cut')">✂️ Cut</div>
+      <div class="ctx-item" onclick="fmCtxAction('paste')">📌 Paste</div>
+      <div class="ctx-sep"></div>
+      <div class="ctx-item danger" onclick="fmCtxAction('delete')">🗑️ Delete</div>
+    </div>
+  </div>
+
+  <!-- Terminal Window -->
+  <div id="win-terminal" class="window hidden" style="width:620px;height:420px;top:100px;left:200px">
+    <div class="titlebar" id="tb-terminal">
+      <div class="tb-controls">
+        <button class="tb-btn close" onclick="closeApp('terminal')"></button>
+        <button class="tb-btn min"   onclick="minimizeApp('terminal')"></button>
+        <button class="tb-btn max"   onclick="maximizeApp('terminal')"></button>
+      </div>
+      <span class="titlebar-title">Terminal — bash</span>
+      <div style="width:52px"></div>
+    </div>
+    <div class="win-content" style="background:#000">
+      <div id="term-output"></div>
+      <div id="term-input-row">
+        <span id="term-prompt-label"></span>
+        <input id="term-input" type="text" autocomplete="off" spellcheck="false">
+      </div>
+    </div>
+    <div class="resize-handle" id="rh-terminal"></div>
+  </div>
+
+  <!-- Nano Editor Window -->
+  <div id="win-nano" class="window hidden" style="width:580px;height:420px;top:110px;left:220px">
+    <div class="titlebar" id="tb-nano">
+      <div class="tb-controls">
+        <button class="tb-btn close" onclick="nanoClose()"></button>
+        <button class="tb-btn min"   onclick="minimizeApp('nano')"></button>
+        <button class="tb-btn max"   onclick="maximizeApp('nano')"></button>
+      </div>
+      <span class="titlebar-title" id="nano-title">nano — new file</span>
+      <div style="width:52px"></div>
+    </div>
+    <div class="win-content" style="background:#000;flex-direction:column">
+      <div class="nano-header" id="nano-header">GNU nano 7.0 &nbsp;&nbsp; <span id="nano-filename">New Buffer</span></div>
+      <textarea id="nano-textarea" class="nano-textarea" spellcheck="false"></textarea>
+      <div class="nano-bar">
+        <span id="nano-status">New File</span>
+        <span id="nano-pos">Ln 1, Col 1</span>
+      </div>
+      <div class="nano-keys">
+        <span><kbd>^S</kbd> Save</span>
+        <span><kbd>^X</kbd> Exit</span>
+        <span><kbd>^G</kbd> Help</span>
+        <span><kbd>^K</kbd> Cut Line</span>
+        <span><kbd>^U</kbd> Paste</span>
+        <span><kbd>^W</kbd> Search</span>
+      </div>
+    </div>
+    <div class="resize-handle" id="rh-nano"></div>
+  </div>
+
+  <!-- Calculator Window -->
+  <div id="win-calculator" class="window hidden" style="width:240px;height:360px;top:90px;left:240px">
+    <div class="titlebar" id="tb-calculator">
+      <div class="tb-controls">
+        <button class="tb-btn close" onclick="closeApp('calculator')"></button>
+        <button class="tb-btn min"   onclick="minimizeApp('calculator')"></button>
+        <button class="tb-btn max"   onclick="maximizeApp('calculator')"></button>
+      </div>
+      <span class="titlebar-title">Calculator</span>
+      <div style="width:52px"></div>
+    </div>
+    <div class="win-content">
+      <div class="calc-display">
+        <div class="calc-expr" id="calc-expr"></div>
+        <div class="calc-val"  id="calc-val">0</div>
+      </div>
+      <div class="calc-grid" id="calc-grid"></div>
+    </div>
+  </div>
+
+  <!-- Clock Window -->
+  <div id="win-clock" class="window hidden" style="width:320px;height:280px;top:100px;left:280px">
+    <div class="titlebar" id="tb-clock">
+      <div class="tb-controls">
+        <button class="tb-btn close" onclick="closeApp('clock')"></button>
+        <button class="tb-btn min"   onclick="minimizeApp('clock')"></button>
+        <button class="tb-btn max"   onclick="maximizeApp('clock')"></button>
+      </div>
+      <span class="titlebar-title">Clock</span>
+      <div style="width:52px"></div>
+    </div>
+    <div class="win-content">
+      <div class="clock-app" id="clock-app">
+        <div class="clock-tabs">
+          <button class="clock-tab active" onclick="setClockTab('clock',this)">Clock</button>
+          <button class="clock-tab"        onclick="setClockTab('stopwatch',this)">Stopwatch</button>
+        </div>
+        <div id="clock-view">
+          <div class="clock-big"      id="clock-app-time">00:00:00</div>
+          <div class="clock-big-date" id="clock-app-date"></div>
+        </div>
+        <div id="sw-view" style="display:none;flex-direction:column;align-items:center;gap:12px">
+          <div class="clock-stopwatch" id="sw-display">00:00.00</div>
+          <div style="display:flex;gap:8px">
+            <button class="sw-btn green" id="sw-start" onclick="swToggle()">Start</button>
+            <button class="sw-btn"                     onclick="swReset()">Reset</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="resize-handle" id="rh-clock"></div>
+  </div>
+</div>
+
+<!-- ── Taskbar ── -->
+<div id="taskbar">
+  <button id="start-btn" onclick="toggleStart(event)">
+    <div class="logo">W</div>
+    <span>WebOS</span>
+  </button>
+  <div id="taskbar-apps"></div>
+  <div id="taskbar-right">
+    <div id="sys-icons">
+      <span class="sys-icon" title="WiFi">📶</span>
+      <span class="sys-icon" title="Volume">🔊</span>
+      <span class="sys-icon" title="Battery">🔋</span>
+    </div>
+    <div id="clock-widget">
+      <div id="clock-time"></div>
+      <div id="clock-date"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Start Menu ── -->
+<div id="start-menu">
+  <div class="start-header">
+    <div class="start-avatar">U</div>
+    <div><div class="start-user">User</div><div class="start-user-sub">WebOS 1.0</div></div>
+  </div>
+  <div class="start-section">Apps</div>
+  <div class="start-item" onclick="openApp('notepad');closeStart()"><span class="si-icon">📝</span><span class="si-name">Notepad</span></div>
+  <div class="start-item" onclick="openApp('files');closeStart()"><span class="si-icon">📁</span><span class="si-name">Files</span></div>
+  <div class="start-item" onclick="openApp('terminal');closeStart()"><span class="si-icon">⌨️</span><span class="si-name">Terminal</span></div>
+  <div class="start-item" onclick="openApp('calculator');closeStart()"><span class="si-icon">🔢</span><span class="si-name">Calculator</span></div>
+  <div class="start-item" onclick="openApp('clock');closeStart()"><span class="si-icon">🕐</span><span class="si-name">Clock</span></div>
+  <div class="start-divider"></div>
+  <div class="start-footer">
+    <button class="start-footer-btn" onclick="closeStart()">⚙ Settings</button>
+    <button class="start-footer-btn" style="color:var(--red)" onclick="closeStart()">⏻ Shut Down</button>
+  </div>
+</div>
+
+<!-- ── Desktop Context Menu ── -->
+<div class="context-menu" id="ctx-menu" style="display:none">
+  <div class="ctx-item" onclick="hideCtx();openApp('notepad')">📝 Open Notepad</div>
+  <div class="ctx-item" onclick="hideCtx();openApp('files')">📁 Open Files</div>
+  <div class="ctx-item" onclick="hideCtx();openApp('terminal')">⌨️ Open Terminal</div>
+  <div class="ctx-sep"></div>
+  <div class="ctx-item" onclick="hideCtx()">🖼 Change Wallpaper</div>
+  <div class="ctx-item danger" onclick="hideCtx()">⟳ Refresh</div>
+</div>
+
+<!-- Scripts: filesystem first, then terminal engine, then app logic -->
+<script src="filesystem.js"></script>
+<script src="terminal.js"></script>
+<script src="script.js"></script>
+</body>
+</html>
