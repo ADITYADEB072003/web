@@ -150,144 +150,445 @@ const Paint = (() => {
 
 
 // ─────────────────────────────────────────────
-// MUSIC PLAYER + VISUALIZER
+// MUSIC PLAYER — standalone, no backend needed
+// Supports: built-in demo tracks, upload local files, add by URL
+// Real HTML5 audio + Web Audio API visualizer
 // ─────────────────────────────────────────────
 const MusicPlayer = (() => {
-  let audioCtx = null, analyser = null, source = null, animFrame = null;
-  let canvas, cCtx, isPlaying = false, currentTrack = 0;
-  let gainNode = null, audio = null;
-
-  const tracks = [
-    { title: 'Neon Drift',      artist: 'Synthwave', duration: '3:42', color: '#58a6ff', freq: [80,120,90,140,110,160,100,130,85,145,95,135,105,125,115,155] },
-    { title: 'Dark Horizon',    artist: 'Ambient',   duration: '4:15', color: '#a855f7', freq: [60,100,140,80,120,160,70,110,150,90,130,170,65,105,145,85]  },
-    { title: 'Circuit Breaker', artist: 'Electronic',duration: '2:58', color: '#3fb950', freq: [150,80,130,60,170,90,140,70,160,100,120,50,180,110,140,80]  },
-    { title: 'Pulse Wave',      artist: 'Chillstep', duration: '5:01', color: '#d29922', freq: [90,160,70,140,50,120,170,80,150,60,130,170,75,145,55,125]   },
-    { title: 'Digital Rain',    artist: 'Lofi',      duration: '3:30', color: '#f85149', freq: [110,70,150,90,130,60,170,100,120,80,160,50,140,110,70,155]  },
+  // ── State ──
+  let tracks = [
+    { id: 1, title: 'Neon Drift',      artist: 'Synthwave',  duration: '3:42', durationSec: 222, color: '#58a6ff', src: null, isDemo: true },
+    { id: 2, title: 'Dark Horizon',    artist: 'Ambient',    duration: '4:15', durationSec: 255, color: '#a855f7', src: null, isDemo: true },
+    { id: 3, title: 'Circuit Breaker', artist: 'Electronic', duration: '2:58', durationSec: 178, color: '#3fb950', src: null, isDemo: true },
+    { id: 4, title: 'Pulse Wave',      artist: 'Chillstep',  duration: '5:01', durationSec: 301, color: '#d29922', src: null, isDemo: true },
+    { id: 5, title: 'Digital Rain',    artist: 'Lofi',       duration: '3:30', durationSec: 210, color: '#f85149', src: null, isDemo: true },
   ];
+  let nextId      = 6;
+  let currentIdx  = 0;
+  let isPlaying   = false;
+  let canvas, cCtx, animFrame, simPhase = 0;
 
-  let simPhase = 0, simBars = new Float32Array(64).fill(0);
+  // ── Audio ──
+  let audioEl    = null;
+  let audioCtx   = null;
+  let analyser   = null;
+  let sourceNode = null;
+  let simInterval = null, simSec = 0;
 
-  function initAudio() {
-    if (audioCtx) return;
-    audioCtx  = new (window.AudioContext || window.webkitAudioContext)();
-    analyser  = audioCtx.createAnalyser();
-    analyser.fftSize = 256;
-    gainNode  = audioCtx.createGain();
-    gainNode.gain.value = 0.7;
-    analyser.connect(gainNode);
-    gainNode.connect(audioCtx.destination);
-  }
+  // ── Upload modal state ──
+  let _uploadMode = 'file';
+  let _pendingFile = null;
 
+  // ────────────────────────────────
+  // Init
+  // ────────────────────────────────
   function init() {
     canvas = document.getElementById('music-vis');
     if (!canvas || canvas._musicInit) return;
     canvas._musicInit = true;
     cCtx = canvas.getContext('2d');
     resizeVis();
-    renderTrackList();
-    loadTrack(0);
-    drawIdle();
     window.addEventListener('resize', resizeVis);
+    renderTrackList();
+    loadTrackMeta(0);
+    drawLoop();
   }
 
   function resizeVis() {
     if (!canvas) return;
     const p = canvas.parentElement;
-    canvas.width  = p.clientWidth || 400;
+    canvas.width  = p.clientWidth  || 400;
     canvas.height = p.clientHeight || 120;
   }
 
+  // ────────────────────────────────
+  // Audio element (created once)
+  // ────────────────────────────────
+  function ensureAudio() {
+    if (audioEl) return;
+    audioEl = new Audio();
+    audioEl.crossOrigin = 'anonymous';
+    audioEl.addEventListener('ended',          () => nextTrack());
+    audioEl.addEventListener('timeupdate',     updateProgress);
+    audioEl.addEventListener('loadedmetadata', onMetaLoaded);
+    audioEl.addEventListener('error',          () => setStatus('Playback error'));
+
+    try {
+      audioCtx   = new (window.AudioContext || window.webkitAudioContext)();
+      analyser   = audioCtx.createAnalyser();
+      analyser.fftSize = 128;
+      sourceNode = audioCtx.createMediaElementSource(audioEl);
+      sourceNode.connect(analyser);
+      analyser.connect(audioCtx.destination);
+    } catch(e) { /* Web Audio not available, use simulation */ }
+  }
+
+  function onMetaLoaded() {
+    const dur = audioEl.duration;
+    if (!isFinite(dur)) return;
+    const m = Math.floor(dur/60), s = Math.floor(dur%60);
+    const str = `${m}:${String(s).padStart(2,'0')}`;
+    if (tracks[currentIdx]) {
+      tracks[currentIdx].duration    = str;
+      tracks[currentIdx].durationSec = Math.round(dur);
+    }
+    const el = document.getElementById('music-dur');
+    if (el) el.textContent = str;
+  }
+
+  function updateProgress() {
+    if (!audioEl || !isFinite(audioEl.duration) || audioEl.duration === 0) return;
+    const pct = (audioEl.currentTime / audioEl.duration) * 100;
+    const fill = document.getElementById('music-progress-fill');
+    if (fill) fill.style.width = pct + '%';
+    const m = Math.floor(audioEl.currentTime/60), s = Math.floor(audioEl.currentTime%60);
+    const el = document.getElementById('music-elapsed');
+    if (el) el.textContent = `${m}:${String(s).padStart(2,'0')}`;
+  }
+
+  // ────────────────────────────────
+  // Track management
+  // ────────────────────────────────
+  function loadTrackMeta(idx) {
+    currentIdx = idx;
+    const t = tracks[idx];
+    setText('music-title',   t.title);
+    setText('music-artist',  t.artist);
+    setText('music-dur',     t.duration);
+    setText('music-elapsed', '0:00');
+    const fill = document.getElementById('music-progress-fill');
+    if (fill) fill.style.width = '0%';
+    renderTrackList();
+  }
+
+  async function playTrack(idx) {
+    stopSim();
+    if (audioEl) { audioEl.pause(); audioEl.src = ''; }
+
+    loadTrackMeta(idx);
+    const t = tracks[idx];
+
+    if (t.isDemo || !t.src) {
+      // Demo — simulate
+      isPlaying = true;
+      updatePlayBtn();
+      startSim();
+      setStatus('Demo track — upload or add a URL to hear real audio');
+      return;
+    }
+
+    // Real audio
+    ensureAudio();
+    try {
+      if (audioCtx && audioCtx.state === 'suspended') await audioCtx.resume();
+      audioEl.src = t.src;
+      audioEl.load();
+      await audioEl.play();
+      isPlaying = true;
+      updatePlayBtn();
+      setStatus('');
+    } catch(err) {
+      setStatus('Could not play: ' + err.message);
+      isPlaying = false;
+      updatePlayBtn();
+    }
+  }
+
+  // Simulated playback for demo tracks
+  function startSim() {
+    stopSim();
+    simSec = 0;
+    const t = tracks[currentIdx];
+    const total = t.durationSec || 200;
+    simInterval = setInterval(() => {
+      simSec++;
+      const pct = Math.min(simSec / total * 100, 100);
+      const fill = document.getElementById('music-progress-fill');
+      if (fill) fill.style.width = pct + '%';
+      const m = Math.floor(simSec/60), s = simSec%60;
+      setText('music-elapsed', `${m}:${String(s).padStart(2,'0')}`);
+      if (simSec >= total) { stopSim(); nextTrack(); }
+    }, 1000);
+  }
+  function stopSim() { clearInterval(simInterval); simSec = 0; }
+
+  function nextTrack() { const n = (currentIdx+1) % tracks.length; if (isPlaying) playTrack(n); else loadTrackMeta(n); }
+  function prevTrack() {
+    if (audioEl && audioEl.currentTime > 3) { audioEl.currentTime = 0; return; }
+    const p = (currentIdx-1+tracks.length) % tracks.length;
+    if (isPlaying) playTrack(p); else loadTrackMeta(p);
+  }
+
+  function updatePlayBtn() {
+    const btn = document.getElementById('music-play-btn');
+    if (btn) btn.textContent = isPlaying ? '⏸' : '▶';
+  }
+  function setStatus(msg) { const el = document.getElementById('music-status'); if (el) el.textContent = msg; }
+  function setText(id, val) { const el = document.getElementById(id); if (el) el.textContent = val; }
+
+  // ────────────────────────────────
+  // Visualizer draw loop
+  // ────────────────────────────────
+  function drawLoop() {
+    animFrame = requestAnimationFrame(drawLoop);
+    if (!cCtx || !canvas) return;
+    const w = canvas.width, h = canvas.height;
+    cCtx.clearRect(0, 0, w, h);
+
+    const t = tracks[currentIdx] || { color: '#58a6ff' };
+    const barCount = 48;
+    let freqData = null;
+
+    // Use real frequency data if available and playing real audio
+    if (analyser && isPlaying && audioEl && audioEl.src && !tracks[currentIdx]?.isDemo) {
+      freqData = new Uint8Array(analyser.frequencyBinCount);
+      analyser.getByteFrequencyData(freqData);
+    }
+
+    for (let i = 0; i < barCount; i++) {
+      let bh;
+      if (freqData) {
+        const di = Math.floor((i / barCount) * freqData.length);
+        bh = (freqData[di] / 255) * (h * 0.85);
+      } else {
+        bh = isPlaying
+          ? Math.abs(Math.sin(simPhase + i*0.4)*0.6 + Math.sin(simPhase*1.3 + i*0.7)*0.4) * (h*0.8)
+          : 3;
+      }
+
+      const x     = (i / barCount) * w;
+      const bw    = w / barCount - 1.5;
+      const alpha = isPlaying ? 0.55 + 0.45 * (bh / (h * 0.85)) : 0.15;
+      cCtx.fillStyle = t.color + Math.round(Math.min(alpha,1) * 255).toString(16).padStart(2,'0');
+      cCtx.beginPath();
+      if (cCtx.roundRect) cCtx.roundRect(x, (h-bh)/2, bw, Math.max(bh,2), 2);
+      else cCtx.rect(x, (h-bh)/2, bw, Math.max(bh,2));
+      cCtx.fill();
+    }
+    if (isPlaying) simPhase += 0.055;
+  }
+
+  // ────────────────────────────────
+  // Track list render
+  // ────────────────────────────────
   function renderTrackList() {
     const list = document.getElementById('music-tracklist');
     if (!list) return;
-    list.innerHTML = tracks.map((t,i)=>`
-      <div class="music-track ${i===currentTrack?'active':''}" onclick="MusicPlayer.selectTrack(${i})">
-        <div class="mt-num">${i+1}</div>
-        <div class="mt-info"><div class="mt-title">${t.title}</div><div class="mt-artist">${t.artist}</div></div>
+    if (!tracks.length) {
+      list.innerHTML = '<div class="music-empty">No tracks. Click + Add Music to get started.</div>';
+      return;
+    }
+    list.innerHTML = tracks.map((t,i) => `
+      <div class="music-track ${i===currentIdx?'active':''}" onclick="MusicPlayer.selectTrack(${i})">
+        <div class="mt-num">${i===currentIdx&&isPlaying ? '<span style="color:var(--accent)">▶</span>' : i+1}</div>
+        <div class="mt-info">
+          <div class="mt-title">${esc(t.title)}</div>
+          <div class="mt-artist">${esc(t.artist)}${t.isDemo ? ' <span class="mt-demo">demo</span>' : ''}</div>
+        </div>
+        ${!t.isDemo ? `<button class="mt-del" onclick="MusicPlayer.removeTrack(${t.id},event)" title="Remove">×</button>` : ''}
         <div class="mt-dur">${t.duration}</div>
       </div>`).join('');
   }
 
-  function loadTrack(idx) {
-    currentTrack = idx;
-    const t = tracks[idx];
-    document.getElementById('music-title').textContent  = t.title;
-    document.getElementById('music-artist').textContent = t.artist;
-    document.getElementById('music-dur').textContent    = t.duration;
-    document.getElementById('music-progress-fill').style.width = '0%';
-    document.getElementById('music-elapsed').textContent = '0:00';
-    renderTrackList();
-    if (isPlaying) startSimulation();
+  function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+  // ────────────────────────────────
+  // Upload / Add modal
+  // ────────────────────────────────
+  function openUploadModal() {
+    let modal = document.getElementById('music-modal');
+    if (modal) { modal.style.display = 'flex'; resetModal(); return; }
+
+    modal = document.createElement('div');
+    modal.id = 'music-modal';
+    modal.className = 'music-modal-overlay';
+    modal.innerHTML = `
+      <div class="music-modal-box">
+        <div class="music-modal-hdr">
+          <span style="font-weight:500">Add Music</span>
+          <button onclick="document.getElementById('music-modal').style.display='none'" style="background:none;border:none;color:var(--text2);font-size:20px;cursor:pointer;line-height:1">×</button>
+        </div>
+
+        <div class="mu-tabs">
+          <button class="mu-tab active" id="mu-tab-file" onclick="MusicPlayer._switchTab('file')">📁 Upload File</button>
+          <button class="mu-tab"        id="mu-tab-url"  onclick="MusicPlayer._switchTab('url')">🔗 Add by URL</button>
+        </div>
+
+        <!-- FILE PANEL -->
+        <div id="mu-file-panel" style="padding:16px 18px">
+          <div class="mu-dropzone" id="mu-dropzone" onclick="document.getElementById('mu-file-pick').click()">
+            <div style="font-size:36px;margin-bottom:8px">🎵</div>
+            <div id="mu-drop-text" style="font-size:13px;font-weight:500;color:var(--text)">Click or drag to upload audio</div>
+            <div id="mu-drop-sub"  style="font-size:11px;color:var(--text3);margin-top:4px">MP3 · WAV · OGG · AAC · FLAC</div>
+          </div>
+          <input type="file" id="mu-file-pick" accept="audio/*" style="display:none" onchange="MusicPlayer._onFileChosen(this.files[0])">
+          <div id="mu-file-fields" style="display:none;margin-top:12px">
+            <div class="mu-field"><label>Title</label><input type="text" id="mu-f-title" placeholder="Track title"></div>
+            <div class="mu-field"><label>Artist</label><input type="text" id="mu-f-artist" placeholder="Artist name"></div>
+          </div>
+        </div>
+
+        <!-- URL PANEL -->
+        <div id="mu-url-panel" style="display:none;padding:16px 18px">
+          <div class="mu-field"><label>Audio URL (.mp3 / .ogg / etc.)</label><input type="url" id="mu-u-url" placeholder="https://example.com/song.mp3"></div>
+          <div class="mu-field"><label>Title</label><input type="text" id="mu-u-title" placeholder="Track title"></div>
+          <div class="mu-field"><label>Artist</label><input type="text" id="mu-u-artist" placeholder="Artist name"></div>
+        </div>
+
+        <div id="mu-err" style="font-size:12px;color:var(--red);padding:0 18px 8px;display:none"></div>
+
+        <div class="music-modal-ftr">
+          <button class="mu-btn-cancel" onclick="document.getElementById('music-modal').style.display='none'">Cancel</button>
+          <button class="mu-btn-add"    onclick="MusicPlayer._submitAdd()">Add Track</button>
+        </div>
+      </div>`;
+    document.body.appendChild(modal);
+
+    // Drag & drop
+    const dz = document.getElementById('mu-dropzone');
+    dz.addEventListener('dragover',  e => { e.preventDefault(); dz.classList.add('dragover'); });
+    dz.addEventListener('dragleave', ()  => dz.classList.remove('dragover'));
+    dz.addEventListener('drop',      e  => {
+      e.preventDefault(); dz.classList.remove('dragover');
+      const f = e.dataTransfer.files[0];
+      if (f) MusicPlayer._onFileChosen(f);
+    });
   }
 
-  // Simulate playback with animated visualizer (no real audio file needed)
-  let simInterval = null, simSec = 0;
-
-  function startSimulation() {
-    clearInterval(simInterval);
-    simSec = 0;
-    const t = tracks[currentTrack];
-    const [mm, ss] = t.duration.split(':').map(Number);
-    const total = mm * 60 + ss;
-    simInterval = setInterval(() => {
-      simSec++;
-      const pct = Math.min(simSec / total * 100, 100);
-      document.getElementById('music-progress-fill').style.width = pct + '%';
-      const el = Math.floor(simSec), em = Math.floor(el/60), es = el%60;
-      document.getElementById('music-elapsed').textContent = `${em}:${String(es).padStart(2,'0')}`;
-      if (simSec >= total) { stopSimulation(); nextTrack(); }
-    }, 1000);
+  function resetModal() {
+    _pendingFile = null; _uploadMode = 'file';
+    ['mu-file-fields','mu-err'].forEach(id => { const el=document.getElementById(id); if(el) el.style.display='none'; });
+    const dz = document.getElementById('mu-dropzone');
+    if (dz) { dz.classList.remove('dragover'); dz.style.borderColor=''; }
+    const dt = document.getElementById('mu-drop-text');
+    const ds = document.getElementById('mu-drop-sub');
+    if (dt) dt.textContent = 'Click or drag to upload audio';
+    if (ds) ds.textContent = 'MP3 · WAV · OGG · AAC · FLAC';
+    ['mu-f-title','mu-f-artist','mu-u-url','mu-u-title','mu-u-artist'].forEach(id => { const el=document.getElementById(id); if(el) el.value=''; });
+    ['mu-tab-file','mu-tab-url'].forEach((id,i) => { const el=document.getElementById(id); if(el) el.classList.toggle('active',i===0); });
+    ['mu-file-panel','mu-url-panel'].forEach((id,i) => { const el=document.getElementById(id); if(el) el.style.display=i===0?'':'none'; });
   }
 
-  function stopSimulation() { clearInterval(simInterval); }
+  function switchTab(mode) {
+    _uploadMode = mode;
+    document.getElementById('mu-tab-file').classList.toggle('active', mode==='file');
+    document.getElementById('mu-tab-url').classList.toggle('active',  mode==='url');
+    document.getElementById('mu-file-panel').style.display = mode==='file' ? '' : 'none';
+    document.getElementById('mu-url-panel').style.display  = mode==='url'  ? '' : 'none';
+    document.getElementById('mu-err').style.display = 'none';
+  }
 
-  function drawIdle() {
-    if (!cCtx || !canvas) return;
-    const w = canvas.width, h = canvas.height;
-    cCtx.clearRect(0, 0, w, h);
-    const t = tracks[currentTrack] || tracks[0];
-    const barCount = 48;
-    for (let i = 0; i < barCount; i++) {
-      const bh = isPlaying
-        ? Math.abs(Math.sin(simPhase + i * 0.4) * 0.6 + Math.sin(simPhase * 1.3 + i * 0.7) * 0.4) * (h * 0.8)
-        : 4;
-      const x = (i / barCount) * w;
-      const bw = w / barCount - 1;
-      const alpha = isPlaying ? 0.7 + 0.3 * Math.abs(Math.sin(simPhase + i)) : 0.2;
-      cCtx.fillStyle = t.color + Math.round(alpha * 255).toString(16).padStart(2,'0');
-      cCtx.beginPath();
-      cCtx.roundRect(x, (h - bh) / 2, bw, bh, 2);
-      cCtx.fill();
+  function onFileChosen(file) {
+    if (!file) return;
+    _pendingFile = file;
+    const name = file.name.replace(/\.[^/.]+$/, '');
+    document.getElementById('mu-f-title').value = name;
+    document.getElementById('mu-file-fields').style.display = '';
+    const dz = document.getElementById('mu-dropzone');
+    dz.style.borderColor = 'var(--accent)';
+    document.getElementById('mu-drop-text').textContent = '✓ ' + file.name;
+    document.getElementById('mu-drop-sub').textContent  = (file.size/1024/1024).toFixed(1) + ' MB · Click to change';
+  }
+
+  function showErr(msg) {
+    const el = document.getElementById('mu-err');
+    el.textContent = msg; el.style.display = 'block';
+  }
+
+  function submitAdd() {
+    const colors = ['#58a6ff','#a855f7','#3fb950','#d29922','#f85149','#39d0c4'];
+    const color  = colors[tracks.length % colors.length];
+
+    if (_uploadMode === 'url') {
+      const url    = (document.getElementById('mu-u-url')?.value   || '').trim();
+      const title  = (document.getElementById('mu-u-title')?.value  || '').trim();
+      const artist = (document.getElementById('mu-u-artist')?.value || '').trim();
+      if (!url) { showErr('Please enter a URL'); return; }
+      if (!url.match(/^https?:\/\/.+/)) { showErr('Must start with http:// or https://'); return; }
+      addTrack({ title: title || url.split('/').pop().replace(/\.[^/.]+$/,'') || 'Track', artist: artist || 'Unknown', src: url, color, isDemo: false, duration: '--:--', durationSec: 0 });
+    } else {
+      if (!_pendingFile) { showErr('Please choose an audio file'); return; }
+      const title  = (document.getElementById('mu-f-title')?.value  || '').trim();
+      const artist = (document.getElementById('mu-f-artist')?.value || '').trim();
+      const src = URL.createObjectURL(_pendingFile);
+      addTrack({ title: title || _pendingFile.name.replace(/\.[^/.]+$/,''), artist: artist || 'Unknown', src, color, isDemo: false, duration: '--:--', durationSec: 0 });
+      _pendingFile = null;
     }
-    if (isPlaying) { simPhase += 0.06; }
-    animFrame = requestAnimationFrame(drawIdle);
+
+    document.getElementById('music-modal').style.display = 'none';
   }
 
-  function nextTrack() { loadTrack((currentTrack + 1) % tracks.length); if (isPlaying) startSimulation(); }
-  function prevTrack() { loadTrack((currentTrack - 1 + tracks.length) % tracks.length); if (isPlaying) startSimulation(); }
+  function addTrack(t) {
+    tracks.push({ ...t, id: nextId++ });
+    renderTrackList();
+    loadTrackMeta(tracks.length - 1);
+  }
 
+  function removeTrack(id, e) {
+    e.stopPropagation();
+    const idx = tracks.findIndex(t => t.id === id);
+    if (idx === -1) return;
+    if (isPlaying && idx === currentIdx) {
+      if (audioEl) { audioEl.pause(); audioEl.src = ''; }
+      stopSim(); isPlaying = false; updatePlayBtn();
+    }
+    // Revoke blob URL to free memory
+    if (tracks[idx].src && tracks[idx].src.startsWith('blob:')) URL.revokeObjectURL(tracks[idx].src);
+    tracks.splice(idx, 1);
+    if (currentIdx >= tracks.length) currentIdx = tracks.length - 1;
+    renderTrackList();
+    if (tracks.length) loadTrackMeta(Math.max(0, currentIdx));
+  }
+
+  // ── Public API ──
   return {
-    init,
-    resizeVis,
-    selectTrack(i) { loadTrack(i); if (isPlaying) startSimulation(); },
+    init, resizeVis,
+    _switchTab: switchTab,
+    _onFileChosen: onFileChosen,
+    _submitAdd: submitAdd,
+
+    selectTrack(i) { playTrack(i); },
+
     togglePlay() {
-      isPlaying = !isPlaying;
-      const btn = document.getElementById('music-play-btn');
-      btn.textContent = isPlaying ? '⏸' : '▶';
-      if (isPlaying) startSimulation(); else stopSimulation();
+      if (!tracks.length) { openUploadModal(); return; }
+      if (!isPlaying) {
+        if (tracks[currentIdx].isDemo || !tracks[currentIdx].src) {
+          isPlaying = true; updatePlayBtn(); startSim();
+          setStatus('Demo track — upload or add a URL to hear real audio');
+        } else {
+          playTrack(currentIdx);
+        }
+      } else {
+        isPlaying = false; updatePlayBtn(); stopSim();
+        if (audioEl) audioEl.pause();
+        setStatus('');
+      }
     },
+
     next() { nextTrack(); },
     prev() { prevTrack(); },
-    setVolume(v) { document.getElementById('music-vol-label').textContent = Math.round(v * 100) + '%'; },
-    seek(e) {
-      const bar = document.getElementById('music-progress-bar');
-      const pct = (e.offsetX / bar.offsetWidth);
-      const t = tracks[currentTrack];
-      const [mm, ss] = t.duration.split(':').map(Number);
-      simSec = Math.round(pct * (mm*60+ss));
+
+    setVolume(v) {
+      if (audioEl) audioEl.volume = parseFloat(v);
+      setText('music-vol-label', Math.round(v*100) + '%');
     },
+
+    seek(e) {
+      const bar = e.currentTarget;
+      const pct = e.offsetX / bar.offsetWidth;
+      if (audioEl && isFinite(audioEl.duration)) {
+        audioEl.currentTime = pct * audioEl.duration;
+      } else {
+        const t = tracks[currentIdx];
+        simSec = Math.round(pct * (t.durationSec || 200));
+      }
+    },
+
+    openUpload() { openUploadModal(); },
+    removeTrack,
   };
 })();
+
 
 
 // ─────────────────────────────────────────────
